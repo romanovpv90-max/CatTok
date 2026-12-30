@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -65,6 +66,7 @@ data class CatVideo(
 @Composable
 fun CatTokApp() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var videos by remember { mutableStateOf<List<CatVideo>>(emptyList()) }
     var currentIndex by remember { mutableIntStateOf(0) }
@@ -93,7 +95,7 @@ fun CatTokApp() {
                 errorMessage = "Видео пока не найдены. Попробуй ещё раз."
             }
         } catch (e: Exception) {
-            errorMessage = "Не удалось загрузить видео. Проверь подключение к интернету."
+            errorMessage = "Не удалось загрузить видео. Проверь интернет."
         } finally {
             loading = false
         }
@@ -113,9 +115,7 @@ fun CatTokApp() {
 
             if (currentVideo != null) {
                 AndroidView(
-                    factory = {
-                        webView
-                    },
+                    factory = { webView },
                     modifier = Modifier.fillMaxSize(),
                     update = { view ->
                         view.onSwipe = { direction ->
@@ -194,9 +194,7 @@ fun CatTokApp() {
                     Spacer(modifier = Modifier.height(20.dp))
 
                     if (loading) {
-                        CircularProgressIndicator(
-                            color = Color.White
-                        )
+                        CircularProgressIndicator(color = Color.White)
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -217,10 +215,8 @@ fun CatTokApp() {
 
                         Button(
                             onClick = {
-                                kotlinx.coroutines.MainScope().let { scope ->
-                                    scope.launch {
-                                        loadVideos()
-                                    }
+                                scope.launch {
+                                    loadVideos()
                                 }
                             }
                         ) {
@@ -298,6 +294,7 @@ private fun searchCatVideos(): List<CatVideo> {
 
             if (embedPath.isBlank()) {
                 val videoUrl = item.optString("url", "")
+
                 if (videoUrl.isNotBlank()) {
                     try {
                         host = URL(videoUrl).host
@@ -352,7 +349,6 @@ class SwipeWebView(
     var onSwipe: ((Int) -> Unit)? = null
 
     private var startY = 0f
-    private var swipeHandled = false
 
     init {
         settings.javaScriptEnabled = true
@@ -371,15 +367,12 @@ class SwipeWebView(
         when (event.action) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 startY = event.y
-                swipeHandled = false
             }
 
             android.view.MotionEvent.ACTION_UP -> {
                 val difference = startY - event.y
 
-                if (!swipeHandled && kotlin.math.abs(difference) > 140) {
-                    swipeHandled = true
-
+                if (kotlin.math.abs(difference) > 140) {
                     if (difference > 0) {
                         onSwipe?.invoke(1)
                     } else {

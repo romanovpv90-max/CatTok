@@ -1,4 +1,3 @@
-
 package com.cattok.app
 
 import android.annotation.SuppressLint
@@ -141,7 +140,7 @@ fun CatTokApp() {
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .background(Color(0x99000000))
+                        .background(Color(0xDD000000))
                         .padding(16.dp)
                 ) {
                     Text(
@@ -156,6 +155,20 @@ fun CatTokApp() {
                         text = currentVideo.channel,
                         color = Color.LightGray,
                         fontSize = 13.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "Адрес плеера:",
+                        color = Color.Yellow,
+                        fontSize = 12.sp
+                    )
+
+                    Text(
+                        text = currentVideo.embedUrl,
+                        color = Color.Yellow,
+                        fontSize = 10.sp
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -252,10 +265,12 @@ private fun searchCatVideos(): List<CatVideo> {
         connection.requestMethod = "GET"
         connection.connectTimeout = 15000
         connection.readTimeout = 20000
+
         connection.setRequestProperty(
             "User-Agent",
             "CatTok Android App"
         )
+
         connection.setRequestProperty(
             "Accept",
             "application/json"
@@ -320,6 +335,7 @@ private fun searchCatVideos(): List<CatVideo> {
             }
 
             val account = item.optJSONObject("account")
+
             val channel = account?.optString(
                 "displayName",
                 account.optString("name", "PeerTube")

@@ -1,3 +1,4 @@
+
 package com.cattok.app
 
 import android.annotation.SuppressLint
@@ -135,7 +136,6 @@ fun CatTokApp() {
                     factory = { webView },
                     modifier = Modifier.fillMaxSize(),
                     update = { view ->
-
                         view.onSwipe = { direction ->
                             if (
                                 direction > 0 &&
@@ -159,8 +159,7 @@ fun CatTokApp() {
                         if (view.tag != currentVideo.embedUrl) {
                             view.tag = currentVideo.embedUrl
 
-                            playerStatus =
-                                "Открываем PeerTube в режиме web-video..."
+                            playerStatus = "Открываем PeerTube..."
 
                             view.loadUrl(
                                 buildPlayerUrl(currentVideo.embedUrl)
@@ -217,7 +216,6 @@ fun CatTokApp() {
                 )
 
             } else {
-
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -286,8 +284,6 @@ private fun buildPlayerUrl(originalUrl: String): String {
         .buildUpon()
         .appendQueryParameter("autoplay", "1")
         .appendQueryParameter("muted", "1")
-        .appendQueryParameter("p2p", "0")
-        .appendQueryParameter("mode", "web-video")
         .build()
         .toString()
 }
@@ -328,6 +324,7 @@ private fun searchCatVideos(): List<CatVideo> {
             .use { it.readText() }
 
         val json = JSONObject(response)
+
         val data = json.optJSONArray("data")
             ?: return emptyList()
 
@@ -449,7 +446,6 @@ class SwipeWebView(
             WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
         webChromeClient = object : WebChromeClient() {
-
             override fun onConsoleMessage(
                 consoleMessage: ConsoleMessage
             ): Boolean {

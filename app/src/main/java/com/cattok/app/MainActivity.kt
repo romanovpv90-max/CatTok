@@ -4,6 +4,7 @@ package com.cattok.app
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.ConsoleMessage
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -44,11 +47,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -85,12 +90,27 @@ fun CatTokApp() {
     var currentIndex by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
-    var playerStatus by remember {
-        mutableStateOf("Ожидание загрузки плеера")
-    }
+    var playerStatus by remember { mutableStateOf("Ожидание") }
+    var diagnostics by remember { mutableStateOf("Диагностика ещё не запущена") }
 
     val webView = remember(context) {
-        SwipeWebView(context)
+        SwipeWebView(context).apply {
+            onSwipe = { direction ->
+                if (direction > 0 && currentIndex < videos.lastIndex) {
+                    currentIndex++
+                } else if (direction < 0 && currentIndex > 0) {
+                    currentIndex--
+                }
+            }
+
+            onPlayerStatus = { message ->
+                playerStatus = message
+            }
+
+            onDiagnostics = { message ->
+                diagnostics = message
+            }
+        }
     }
 
     suspend fun loadVideos() {
@@ -100,16 +120,16 @@ fun CatTokApp() {
         errorMessage = ""
 
         try {
-            val newVideos = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 searchCatVideos()
             }
 
-            if (newVideos.isNotEmpty()) {
-                videos = newVideos
+            if (result.isNotEmpty()) {
+                videos = result
                 currentIndex = 0
                 playerStatus = "Список видео загружен"
             } else {
-                errorMessage = "Видео пока не найдены."
+                errorMessage = "Видео не найдены"
             }
         } catch (e: Exception) {
             errorMessage = "Ошибка поиска: ${e.message}"
@@ -131,35 +151,14 @@ fun CatTokApp() {
         Box(modifier = Modifier.fillMaxSize()) {
 
             if (currentVideo != null) {
-
                 AndroidView(
                     factory = { webView },
                     modifier = Modifier.fillMaxSize(),
                     update = { view ->
-                        view.onSwipe = { direction ->
-                            if (
-                                direction > 0 &&
-                                currentIndex < videos.lastIndex
-                            ) {
-                                currentIndex++
-                                playerStatus = "Переключаем видео..."
-                            } else if (
-                                direction < 0 &&
-                                currentIndex > 0
-                            ) {
-                                currentIndex--
-                                playerStatus = "Переключаем видео..."
-                            }
-                        }
-
-                        view.onPlayerStatus = { message ->
-                            playerStatus = message
-                        }
-
                         if (view.tag != currentVideo.embedUrl) {
                             view.tag = currentVideo.embedUrl
-
-                            playerStatus = "Открываем PeerTube..."
+                            diagnostics = "Открываем видео: ${currentVideo.embedUrl}"
+                            playerStatus = "Загрузка плеера..."
 
                             view.loadUrl(
                                 buildPlayerUrl(currentVideo.embedUrl)
@@ -167,44 +166,6 @@ fun CatTokApp() {
                         }
                     }
                 )
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .background(Color(0xDD000000))
-                        .padding(14.dp)
-                ) {
-                    Text(
-                        text = currentVideo.name,
-                        color = Color.White,
-                        fontSize = 18.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = currentVideo.channel,
-                        color = Color.LightGray,
-                        fontSize = 13.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = "Диагностика: $playerStatus",
-                        color = Color.Yellow,
-                        fontSize = 12.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = "${currentIndex + 1} / ${videos.size}",
-                        color = Color.LightGray,
-                        fontSize = 11.sp
-                    )
-                }
 
                 Text(
                     text = "CatTok",
@@ -215,11 +176,61 @@ fun CatTokApp() {
                         .padding(18.dp)
                 )
 
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Color(0xE6000000))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = currentVideo.name,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = currentVideo.channel,
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    Text(
+                        text = "Состояние: $playerStatus",
+                        color = Color.Yellow,
+                        fontSize = 11.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    Text(
+                        text = diagnostics,
+                        color = Color(0xFFB8E6FF),
+                        fontSize = 10.sp,
+                        maxLines = 12,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(125.dp)
+                            .verticalScroll(rememberScrollState())
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = "Видео ${currentIndex + 1} из ${videos.size}",
+                        color = Color.LightGray,
+                        fontSize = 10.sp
+                    )
+                }
             } else {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black)
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -233,47 +244,29 @@ fun CatTokApp() {
                     Spacer(modifier = Modifier.height(20.dp))
 
                     if (loading) {
-                        CircularProgressIndicator(
-                            color = Color.White
-                        )
-
+                        CircularProgressIndicator(color = Color.White)
                         Spacer(modifier = Modifier.height(12.dp))
-
                         Text(
                             text = "Ищем видео с котиками...",
                             color = Color.White
                         )
                     } else {
                         Text(
-                            text = errorMessage.ifEmpty {
-                                "Загружаем видео..."
-                            },
-                            color = Color.White,
-                            fontSize = 15.sp
+                            text = errorMessage.ifEmpty { "Видео не загружены" },
+                            color = Color.White
                         )
 
                         Spacer(modifier = Modifier.height(20.dp))
 
                         Button(
                             onClick = {
-                                scope.launch {
-                                    loadVideos()
-                                }
+                                scope.launch { loadVideos() }
                             }
                         ) {
                             Text("Повторить поиск")
                         }
                     }
                 }
-            }
-
-            if (loading && currentVideo != null) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(18.dp),
-                    color = Color.White
-                )
             }
         }
     }
@@ -324,20 +317,13 @@ private fun searchCatVideos(): List<CatVideo> {
             .use { it.readText() }
 
         val json = JSONObject(response)
-
-        val data = json.optJSONArray("data")
-            ?: return emptyList()
-
+        val data = json.optJSONArray("data") ?: return emptyList()
         val result = mutableListOf<CatVideo>()
 
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
 
-            val name = item.optString(
-                "name",
-                "Видео с котиком"
-            )
-
+            val name = item.optString("name", "Видео с котиком")
             var embedUrl = item.optString("embedUrl", "")
 
             if (embedUrl.isBlank()) {
@@ -351,7 +337,6 @@ private fun searchCatVideos(): List<CatVideo> {
 
                 if (host.isBlank()) {
                     val videoUrl = item.optString("url", "")
-
                     if (videoUrl.isNotBlank()) {
                         try {
                             host = URL(videoUrl).host
@@ -362,8 +347,8 @@ private fun searchCatVideos(): List<CatVideo> {
 
                 if (embedPath.isNotBlank()) {
                     embedUrl = if (
-                        embedPath.startsWith("http://") ||
-                        embedPath.startsWith("https://")
+                        embedPath.startsWith("https://") ||
+                        embedPath.startsWith("http://")
                     ) {
                         embedPath
                     } else {
@@ -372,13 +357,9 @@ private fun searchCatVideos(): List<CatVideo> {
                     }
                 } else {
                     val shortUUID = item.optString("shortUUID", "")
+                    if (host.isBlank() || shortUUID.isBlank()) continue
 
-                    if (host.isBlank() || shortUUID.isBlank()) {
-                        continue
-                    }
-
-                    embedUrl =
-                        "https://$host/videos/embed/$shortUUID"
+                    embedUrl = "https://$host/videos/embed/$shortUUID"
                 }
             }
 
@@ -391,10 +372,13 @@ private fun searchCatVideos(): List<CatVideo> {
 
             val account = item.optJSONObject("account")
 
-            val channel = account?.optString(
-                "displayName",
-                account.optString("name", "PeerTube")
-            ) ?: "PeerTube"
+            val channel = if (account != null) {
+                account.optString("displayName").ifBlank {
+                    account.optString("name", "PeerTube")
+                }
+            } else {
+                "PeerTube"
+            }
 
             result.add(
                 CatVideo(
@@ -406,7 +390,6 @@ private fun searchCatVideos(): List<CatVideo> {
         }
 
         return result
-
     } finally {
         connection.disconnect()
     }
@@ -419,29 +402,28 @@ class SwipeWebView(
 
     var onSwipe: ((Int) -> Unit)? = null
     var onPlayerStatus: ((String) -> Unit)? = null
+    var onDiagnostics: ((String) -> Unit)? = null
 
     private var startY = 0f
+
+    private val consoleErrors = mutableListOf<String>()
+    private val httpErrors = mutableListOf<String>()
 
     init {
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         CookieManager.getInstance().setAcceptCookie(true)
-
         CookieManager.getInstance()
             .setAcceptThirdPartyCookies(this, true)
 
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
-
         settings.mediaPlaybackRequiresUserGesture = false
-
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
-
         settings.allowContentAccess = true
         settings.cacheMode = WebSettings.LOAD_DEFAULT
-
         settings.mixedContentMode =
             WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
@@ -453,13 +435,10 @@ class SwipeWebView(
                     consoleMessage.messageLevel() ==
                     ConsoleMessage.MessageLevel.ERROR
                 ) {
-                    post {
-                        onPlayerStatus?.invoke(
-                            "Ошибка плеера: ${
-                                consoleMessage.message().take(150)
-                            }"
-                        )
-                    }
+                    addConsoleError(
+                        "${consoleMessage.message()} " +
+                            "(${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                    )
                 }
 
                 return true
@@ -474,10 +453,10 @@ class SwipeWebView(
                 favicon: android.graphics.Bitmap?
             ) {
                 super.onPageStarted(view, url, favicon)
-
-                onPlayerStatus?.invoke(
-                    "Страница загружается..."
-                )
+                onPlayerStatus?.invoke("Страница загружается")
+                onDiagnostics?.invoke("Загружается: $url")
+                consoleErrors.clear()
+                httpErrors.clear()
             }
 
             override fun onPageFinished(
@@ -486,15 +465,15 @@ class SwipeWebView(
             ) {
                 super.onPageFinished(view, url)
 
-                val host = try {
-                    URL(url).host
-                } catch (_: Exception) {
-                    url
-                }
+                onPlayerStatus?.invoke("Страница загружена")
 
-                onPlayerStatus?.invoke(
-                    "Страница загружена: $host"
-                )
+                view.postDelayed({
+                    inspectPlayer(view)
+                }, 2500)
+
+                view.postDelayed({
+                    inspectPlayer(view)
+                }, 6500)
             }
 
             override fun onReceivedError(
@@ -504,9 +483,14 @@ class SwipeWebView(
             ) {
                 super.onReceivedError(view, request, error)
 
+                val message =
+                    "LOAD ERROR: ${error.errorCode} ${error.description}"
+
                 if (request.isForMainFrame) {
-                    onPlayerStatus?.invoke(
-                        "Ошибка загрузки: ${error.description}"
+                    onPlayerStatus?.invoke(message)
+                } else {
+                    addHttpError(
+                        "$message | ${request.url}"
                     )
                 }
             }
@@ -522,26 +506,174 @@ class SwipeWebView(
                     errorResponse
                 )
 
-                if (request.isForMainFrame) {
-                    onPlayerStatus?.invoke(
-                        "HTTP ошибка: ${errorResponse.statusCode}"
-                    )
-                }
+                val message =
+                    "HTTP ${errorResponse.statusCode} " +
+                        "${errorResponse.reasonPhrase} | ${request.url}"
+
+                addHttpError(message)
             }
         }
 
         setBackgroundColor(android.graphics.Color.BLACK)
     }
 
-    override fun onTouchEvent(
-        event: android.view.MotionEvent
-    ): Boolean {
+    private fun addConsoleError(message: String) {
+        post {
+            if (consoleErrors.size >= 8) {
+                consoleErrors.removeAt(0)
+            }
+
+            consoleErrors.add(message)
+            updateErrorDisplay()
+        }
+    }
+
+    private fun addHttpError(message: String) {
+        post {
+            if (httpErrors.size >= 8) {
+                httpErrors.removeAt(0)
+            }
+
+            httpErrors.add(message)
+            updateErrorDisplay()
+        }
+    }
+
+    private fun updateErrorDisplay() {
+        val text = buildString {
+            append("ОШИБКИ СТРАНИЦЫ\n")
+
+            if (consoleErrors.isEmpty()) {
+                append("JavaScript: ошибок пока нет\n")
+            } else {
+                append("JavaScript:\n")
+                consoleErrors.forEach {
+                    append("- $it\n")
+                }
+            }
+
+            if (httpErrors.isEmpty()) {
+                append("Сеть: ошибок пока нет\n")
+            } else {
+                append("Сетевые ошибки:\n")
+                httpErrors.forEach {
+                    append("- $it\n")
+                }
+            }
+        }
+
+        onDiagnostics?.invoke(text)
+    }
+
+    private fun inspectPlayer(view: WebView) {
+        val script = """
+            (function() {
+                try {
+                    const videos = Array.from(document.querySelectorAll('video'));
+                    const frames = Array.from(document.querySelectorAll('iframe'));
+
+                    const videoInfo = videos.map((v, i) => {
+                        let mediaError = "нет";
+                        if (v.error) {
+                            mediaError = "code=" + v.error.code +
+                                ", message=" + (v.error.message || "нет текста");
+                        }
+
+                        return {
+                            index: i,
+                            src: v.getAttribute('src') || "нет",
+                            currentSrc: v.currentSrc || "нет",
+                            readyState: v.readyState,
+                            networkState: v.networkState,
+                            paused: v.paused,
+                            muted: v.muted,
+                            videoWidth: v.videoWidth,
+                            videoHeight: v.videoHeight,
+                            error: mediaError,
+                            canPlayHls: v.canPlayType('application/vnd.apple.mpegurl'),
+                            canPlayMp4: v.canPlayType('video/mp4')
+                        };
+                    });
+
+                    const frameInfo = frames.map((f, i) => ({
+                        index: i,
+                        src: f.src || "нет",
+                        title: f.title || "нет"
+                    }));
+
+                    const resources = performance.getEntriesByType('resource')
+                        .map(r => r.name)
+                        .filter(n => /\.(m3u8|mp4|webm|mpd)(\?|$)/i.test(n))
+                        .slice(-12);
+
+                    return JSON.stringify({
+                        title: document.title,
+                        readyState: document.readyState,
+                        url: location.href,
+                        videoCount: videos.length,
+                        iframeCount: frames.length,
+                        hlsLibrary: typeof Hls,
+                        videos: videoInfo,
+                        iframes: frameInfo,
+                        mediaResources: resources
+                    });
+                } catch(e) {
+                    return JSON.stringify({ inspectionError: String(e) });
+                }
+            })();
+        """.trimIndent()
+
+        view.evaluateJavascript(script) { result ->
+            try {
+                val decoded = JSONTokener(result ?: "null").nextValue()
+                val jsonText = decoded?.toString() ?: "Пустой ответ JavaScript"
+
+                val pretty = try {
+                    JSONObject(jsonText).toString(2)
+                } catch (_: Exception) {
+                    jsonText
+                }
+
+                val combined = buildString {
+                    append("ДИАГНОСТИКА ПЛЕЕРА\n")
+                    append(pretty)
+                    append("\n\n")
+
+                    if (consoleErrors.isNotEmpty()) {
+                        append("ОШИБКИ JAVASCRIPT:\n")
+                        consoleErrors.forEach {
+                            append("- $it\n")
+                        }
+                    } else {
+                        append("ОШИБКИ JAVASCRIPT: нет\n")
+                    }
+
+                    if (httpErrors.isNotEmpty()) {
+                        append("\nСЕТЕВЫЕ ОШИБКИ:\n")
+                        httpErrors.forEach {
+                            append("- $it\n")
+                        }
+                    } else {
+                        append("\nСЕТЕВЫЕ ОШИБКИ: нет\n")
+                    }
+                }
+
+                onDiagnostics?.invoke(combined)
+            } catch (e: Exception) {
+                onDiagnostics?.invoke(
+                    "Не удалось разобрать диагностику: ${e.message}\nОтвет: $result"
+                )
+            }
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.action) {
-            android.view.MotionEvent.ACTION_DOWN -> {
+            MotionEvent.ACTION_DOWN -> {
                 startY = event.y
             }
 
-            android.view.MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP -> {
                 val difference = startY - event.y
 
                 if (kotlin.math.abs(difference) > 140) {

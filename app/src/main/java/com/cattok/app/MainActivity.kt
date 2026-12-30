@@ -1,5 +1,394 @@
-val webView = remember {
-    SwipeWebView(
-        androidx.compose.ui.platform.LocalContext.current
+
+package com.cattok.app
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            MaterialTheme {
+                CatTokApp()
+            }
+        }
+    }
+}
+
+data class CatVideo(
+    val name: String,
+    val embedUrl: String,
+    val channel: String
+)
+
+@Composable
+fun CatTokApp() {
+    val context = LocalContext.current
+
+    var videos by remember { mutableStateOf<List<CatVideo>>(emptyList()) }
+    var currentIndex by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("") }
+
+    val webView = remember(context) {
+        SwipeWebView(context)
+    }
+
+    suspend fun loadVideos() {
+        if (loading) return
+
+        loading = true
+        errorMessage = ""
+
+        try {
+            val newVideos = withContext(Dispatchers.IO) {
+                searchCatVideos()
+            }
+
+            if (newVideos.isNotEmpty()) {
+                videos = newVideos
+                currentIndex = 0
+            } else {
+                errorMessage = "Видео пока не найдены. Попробуй ещё раз."
+            }
+        } catch (e: Exception) {
+            errorMessage = "Не удалось загрузить видео. Проверь подключение к интернету."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadVideos()
+    }
+
+    val currentVideo = videos.getOrNull(currentIndex)
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color.Black
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+
+            if (currentVideo != null) {
+                AndroidView(
+                    factory = {
+                        webView
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    update = { view ->
+                        view.onSwipe = { direction ->
+                            if (direction > 0) {
+                                if (currentIndex < videos.lastIndex) {
+                                    currentIndex++
+                                }
+                            } else {
+                                if (currentIndex > 0) {
+                                    currentIndex--
+                                }
+                            }
+                        }
+
+                        if (view.tag != currentVideo.embedUrl) {
+                            view.tag = currentVideo.embedUrl
+                            view.loadUrl(currentVideo.embedUrl)
+                        }
+                    }
+                )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Color(0x99000000))
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = currentVideo.name,
+                        color = Color.White,
+                        fontSize = 18.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = currentVideo.channel,
+                        color = Color.LightGray,
+                        fontSize = 13.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "${currentIndex + 1} / ${videos.size}",
+                        color = Color.White,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Text(
+                    text = "CatTok",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(18.dp)
+                )
+
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "🐱 CatTok",
+                        color = Color.White,
+                        fontSize = 32.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    if (loading) {
+                        CircularProgressIndicator(
+                            color = Color.White
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Ищем видео с котиками...",
+                            color = Color.White
+                        )
+                    } else {
+                        Text(
+                            text = errorMessage.ifEmpty {
+                                "Загружаем видео..."
+                            },
+                            color = Color.White,
+                            fontSize = 15.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Button(
+                            onClick = {
+                                kotlinx.coroutines.MainScope().let { scope ->
+                                    scope.launch {
+                                        loadVideos()
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("Повторить поиск")
+                        }
+                    }
+                }
+            }
+
+            if (loading && currentVideo != null) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(18.dp),
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+private fun searchCatVideos(): List<CatVideo> {
+    val query = URLEncoder.encode("cats", "UTF-8")
+
+    val url = URL(
+        "https://sepiasearch.org/api/v1/search/videos" +
+            "?search=$query&count=20&start=0&nsfw=false&sort=-match"
     )
+
+    val connection = url.openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 20000
+        connection.setRequestProperty(
+            "User-Agent",
+            "CatTok Android App"
+        )
+        connection.setRequestProperty(
+            "Accept",
+            "application/json"
+        )
+
+        val responseCode = connection.responseCode
+
+        if (responseCode !in 200..299) {
+            throw Exception("Server error: $responseCode")
+        }
+
+        val response = connection.inputStream
+            .bufferedReader()
+            .use { it.readText() }
+
+        val json = JSONObject(response)
+        val data = json.optJSONArray("data")
+            ?: return emptyList()
+
+        val result = mutableListOf<CatVideo>()
+
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+
+            val uuid = item.optString("uuid", "")
+            val name = item.optString("name", "Видео с котиком")
+
+            var host = item.optString("host", "")
+
+            if (host.isBlank()) {
+                host = item.optJSONObject("account")
+                    ?.optString("host", "") ?: ""
+            }
+
+            var embedPath = item.optString("embedPath", "")
+
+            if (embedPath.isBlank()) {
+                val videoUrl = item.optString("url", "")
+                if (videoUrl.isNotBlank()) {
+                    try {
+                        host = URL(videoUrl).host
+                    } catch (_: Exception) {
+                    }
+                }
+
+                if (host.isNotBlank() && uuid.isNotBlank()) {
+                    embedPath = "/videos/embed/$uuid"
+                }
+            }
+
+            if (embedPath.isBlank()) continue
+
+            val embedUrl = if (
+                embedPath.startsWith("http://") ||
+                embedPath.startsWith("https://")
+            ) {
+                embedPath
+            } else {
+                if (host.isBlank()) continue
+                "https://$host$embedPath"
+            }
+
+            val account = item.optJSONObject("account")
+            val channel = account?.optString(
+                "displayName",
+                account.optString("name", "PeerTube")
+            ) ?: "PeerTube"
+
+            result.add(
+                CatVideo(
+                    name = name,
+                    embedUrl = embedUrl,
+                    channel = channel
+                )
+            )
+        }
+
+        return result
+
+    } finally {
+        connection.disconnect()
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+class SwipeWebView(
+    context: android.content.Context
+) : WebView(context) {
+
+    var onSwipe: ((Int) -> Unit)? = null
+
+    private var startY = 0f
+    private var swipeHandled = false
+
+    init {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.loadWithOverviewMode = true
+        settings.useWideViewPort = true
+
+        webChromeClient = WebChromeClient()
+        webViewClient = WebViewClient()
+
+        setBackgroundColor(android.graphics.Color.BLACK)
+    }
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.action) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                startY = event.y
+                swipeHandled = false
+            }
+
+            android.view.MotionEvent.ACTION_UP -> {
+                val difference = startY - event.y
+
+                if (!swipeHandled && kotlin.math.abs(difference) > 140) {
+                    swipeHandled = true
+
+                    if (difference > 0) {
+                        onSwipe?.invoke(1)
+                    } else {
+                        onSwipe?.invoke(-1)
+                    }
+                }
+            }
+        }
+
+        return super.onTouchEvent(event)
+    }
 }

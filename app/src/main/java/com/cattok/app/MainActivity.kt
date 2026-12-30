@@ -1,3 +1,4 @@
+
 package com.cattok.app
 
 import android.annotation.SuppressLint
@@ -160,20 +161,6 @@ fun CatTokApp() {
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Адрес плеера:",
-                        color = Color.Yellow,
-                        fontSize = 12.sp
-                    )
-
-                    Text(
-                        text = currentVideo.embedUrl,
-                        color = Color.Yellow,
-                        fontSize = 10.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
                         text = "${currentIndex + 1} / ${videos.size}",
                         color = Color.White,
                         fontSize = 12.sp
@@ -295,43 +282,63 @@ private fun searchCatVideos(): List<CatVideo> {
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
 
-            val uuid = item.optString("uuid", "")
-            val name = item.optString("name", "Видео с котиком")
+            val name = item.optString(
+                "name",
+                "Видео с котиком"
+            )
 
-            var host = item.optString("host", "")
+            // Сначала используем готовый embedUrl от SepiaSearch.
+            var embedUrl = item.optString("embedUrl", "")
 
-            if (host.isBlank()) {
-                host = item.optJSONObject("account")
-                    ?.optString("host", "") ?: ""
-            }
+            // Если embedUrl отсутствует, используем embedPath.
+            if (embedUrl.isBlank()) {
+                val embedPath = item.optString("embedPath", "")
+                var host = item.optString("host", "")
 
-            var embedPath = item.optString("embedPath", "")
+                if (host.isBlank()) {
+                    host = item.optJSONObject("account")
+                        ?.optString("host", "") ?: ""
+                }
 
-            if (embedPath.isBlank()) {
-                val videoUrl = item.optString("url", "")
-
-                if (videoUrl.isNotBlank()) {
-                    try {
-                        host = URL(videoUrl).host
-                    } catch (_: Exception) {
+                if (host.isBlank()) {
+                    val videoUrl = item.optString("url", "")
+                    if (videoUrl.isNotBlank()) {
+                        try {
+                            host = URL(videoUrl).host
+                        } catch (_: Exception) {
+                        }
                     }
                 }
 
-                if (host.isNotBlank() && uuid.isNotBlank()) {
-                    embedPath = "/videos/embed/$uuid"
+                if (embedPath.isNotBlank()) {
+                    embedUrl = if (
+                        embedPath.startsWith("http://") ||
+                        embedPath.startsWith("https://")
+                    ) {
+                        embedPath
+                    } else {
+                        if (host.isBlank()) continue
+                        "https://$host$embedPath"
+                    }
+                } else {
+                    // Для запасного варианта нужен именно shortUUID,
+                    // а не полный UUID.
+                    val shortUUID = item.optString("shortUUID", "")
+
+                    if (host.isBlank() || shortUUID.isBlank()) {
+                        continue
+                    }
+
+                    embedUrl =
+                        "https://$host/videos/embed/$shortUUID"
                 }
             }
 
-            if (embedPath.isBlank()) continue
-
-            val embedUrl = if (
-                embedPath.startsWith("http://") ||
-                embedPath.startsWith("https://")
+            if (
+                !embedUrl.startsWith("https://") &&
+                !embedUrl.startsWith("http://")
             ) {
-                embedPath
-            } else {
-                if (host.isBlank()) continue
-                "https://$host$embedPath"
+                continue
             }
 
             val account = item.optJSONObject("account")
@@ -369,17 +376,70 @@ class SwipeWebView(
     init {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+
+        // Разрешаем автоматическое воспроизведение.
         settings.mediaPlaybackRequiresUserGesture = false
+
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
 
         webChromeClient = WebChromeClient()
-        webViewClient = WebViewClient()
+
+        webViewClient = object : WebViewClient() {
+            override fun onPageFinished(
+                view: WebView,
+                url: String
+            ) {
+                super.onPageFinished(view, url)
+
+                // Пытаемся запустить видео автоматически.
+                // Если запуск со звуком запрещён, пробуем без звука.
+                view.evaluateJavascript(
+                    """
+                    (function() {
+                        var attempts = 0;
+
+                        var timer = setInterval(function() {
+                            attempts++;
+
+                            var video = document.querySelector('video');
+
+                            if (video) {
+                                video.setAttribute('playsinline', '');
+                                video.setAttribute('autoplay', '');
+                                video.autoplay = true;
+
+                                var result = video.play();
+
+                                if (result && result.catch) {
+                                    result.catch(function() {
+                                        video.muted = true;
+                                        video.play().catch(function() {});
+                                    });
+                                }
+
+                                if (!video.paused) {
+                                    clearInterval(timer);
+                                }
+                            }
+
+                            if (attempts >= 40) {
+                                clearInterval(timer);
+                            }
+                        }, 500);
+                    })();
+                    """.trimIndent(),
+                    null
+                )
+            }
+        }
 
         setBackgroundColor(android.graphics.Color.BLACK)
     }
 
-    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+    override fun onTouchEvent(
+        event: android.view.MotionEvent
+    ): Boolean {
         when (event.action) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 startY = event.y

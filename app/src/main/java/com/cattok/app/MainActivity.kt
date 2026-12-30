@@ -1,7 +1,7 @@
-
 package com.cattok.app
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.webkit.CookieManager
@@ -84,7 +84,9 @@ fun CatTokApp() {
     var currentIndex by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
-    var playerStatus by remember { mutableStateOf("Ожидание загрузки плеера") }
+    var playerStatus by remember {
+        mutableStateOf("Ожидание загрузки плеера")
+    }
 
     val webView = remember(context) {
         SwipeWebView(context)
@@ -128,31 +130,23 @@ fun CatTokApp() {
         Box(modifier = Modifier.fillMaxSize()) {
 
             if (currentVideo != null) {
-                AndroidView(
-                    factory = {
-                        webView.apply {
-                            onSwipe = { direction ->
-                                if (direction > 0 && currentIndex < videos.lastIndex) {
-                                    currentIndex++
-                                    playerStatus = "Переключаем видео..."
-                                } else if (direction < 0 && currentIndex > 0) {
-                                    currentIndex--
-                                    playerStatus = "Переключаем видео..."
-                                }
-                            }
 
-                            onPlayerStatus = { message ->
-                                playerStatus = message
-                            }
-                        }
-                    },
+                AndroidView(
+                    factory = { webView },
                     modifier = Modifier.fillMaxSize(),
                     update = { view ->
+
                         view.onSwipe = { direction ->
-                            if (direction > 0 && currentIndex < videos.lastIndex) {
+                            if (
+                                direction > 0 &&
+                                currentIndex < videos.lastIndex
+                            ) {
                                 currentIndex++
                                 playerStatus = "Переключаем видео..."
-                            } else if (direction < 0 && currentIndex > 0) {
+                            } else if (
+                                direction < 0 &&
+                                currentIndex > 0
+                            ) {
                                 currentIndex--
                                 playerStatus = "Переключаем видео..."
                             }
@@ -164,8 +158,13 @@ fun CatTokApp() {
 
                         if (view.tag != currentVideo.embedUrl) {
                             view.tag = currentVideo.embedUrl
-                            playerStatus = "Открываем PeerTube..."
-                            view.loadUrl(currentVideo.embedUrl)
+
+                            playerStatus =
+                                "Открываем PeerTube в режиме web-video..."
+
+                            view.loadUrl(
+                                buildPlayerUrl(currentVideo.embedUrl)
+                            )
                         }
                     }
                 )
@@ -218,6 +217,7 @@ fun CatTokApp() {
                 )
 
             } else {
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -235,8 +235,12 @@ fun CatTokApp() {
                     Spacer(modifier = Modifier.height(20.dp))
 
                     if (loading) {
-                        CircularProgressIndicator(color = Color.White)
+                        CircularProgressIndicator(
+                            color = Color.White
+                        )
+
                         Spacer(modifier = Modifier.height(12.dp))
+
                         Text(
                             text = "Ищем видео с котиками...",
                             color = Color.White
@@ -277,6 +281,17 @@ fun CatTokApp() {
     }
 }
 
+private fun buildPlayerUrl(originalUrl: String): String {
+    return Uri.parse(originalUrl)
+        .buildUpon()
+        .appendQueryParameter("autoplay", "1")
+        .appendQueryParameter("muted", "1")
+        .appendQueryParameter("p2p", "0")
+        .appendQueryParameter("mode", "web-video")
+        .build()
+        .toString()
+}
+
 private fun searchCatVideos(): List<CatVideo> {
     val query = URLEncoder.encode("cats", "UTF-8")
 
@@ -296,6 +311,7 @@ private fun searchCatVideos(): List<CatVideo> {
             "User-Agent",
             "CatTok Android App"
         )
+
         connection.setRequestProperty(
             "Accept",
             "application/json"
@@ -320,7 +336,11 @@ private fun searchCatVideos(): List<CatVideo> {
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
 
-            val name = item.optString("name", "Видео с котиком")
+            val name = item.optString(
+                "name",
+                "Видео с котиком"
+            )
+
             var embedUrl = item.optString("embedUrl", "")
 
             if (embedUrl.isBlank()) {
@@ -334,6 +354,7 @@ private fun searchCatVideos(): List<CatVideo> {
 
                 if (host.isBlank()) {
                     val videoUrl = item.optString("url", "")
+
                     if (videoUrl.isNotBlank()) {
                         try {
                             host = URL(videoUrl).host
@@ -354,9 +375,13 @@ private fun searchCatVideos(): List<CatVideo> {
                     }
                 } else {
                     val shortUUID = item.optString("shortUUID", "")
-                    if (host.isBlank() || shortUUID.isBlank()) continue
 
-                    embedUrl = "https://$host/videos/embed/$shortUUID"
+                    if (host.isBlank() || shortUUID.isBlank()) {
+                        continue
+                    }
+
+                    embedUrl =
+                        "https://$host/videos/embed/$shortUUID"
                 }
             }
 
@@ -401,24 +426,30 @@ class SwipeWebView(
     private var startY = 0f
 
     init {
-        // Аппаратное ускорение для видеослоя.
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
-        // Разрешаем cookies, включая сторонние.
         CookieManager.getInstance().setAcceptCookie(true)
+
         CookieManager.getInstance()
             .setAcceptThirdPartyCookies(this, true)
 
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
+
         settings.mediaPlaybackRequiresUserGesture = false
+
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
+
         settings.allowContentAccess = true
         settings.cacheMode = WebSettings.LOAD_DEFAULT
 
+        settings.mixedContentMode =
+            WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+
         webChromeClient = object : WebChromeClient() {
+
             override fun onConsoleMessage(
                 consoleMessage: ConsoleMessage
             ): Boolean {
@@ -428,10 +459,13 @@ class SwipeWebView(
                 ) {
                     post {
                         onPlayerStatus?.invoke(
-                            "Ошибка плеера: ${consoleMessage.message().take(130)}"
+                            "Ошибка плеера: ${
+                                consoleMessage.message().take(150)
+                            }"
                         )
                     }
                 }
+
                 return true
             }
         }
@@ -444,7 +478,10 @@ class SwipeWebView(
                 favicon: android.graphics.Bitmap?
             ) {
                 super.onPageStarted(view, url, favicon)
-                onPlayerStatus?.invoke("Страница загружается...")
+
+                onPlayerStatus?.invoke(
+                    "Страница загружается..."
+                )
             }
 
             override fun onPageFinished(
@@ -459,7 +496,9 @@ class SwipeWebView(
                     url
                 }
 
-                onPlayerStatus?.invoke("Страница загружена: $host")
+                onPlayerStatus?.invoke(
+                    "Страница загружена: $host"
+                )
             }
 
             override fun onReceivedError(
@@ -481,7 +520,11 @@ class SwipeWebView(
                 request: WebResourceRequest,
                 errorResponse: WebResourceResponse
             ) {
-                super.onReceivedHttpError(view, request, errorResponse)
+                super.onReceivedHttpError(
+                    view,
+                    request,
+                    errorResponse
+                )
 
                 if (request.isForMainFrame) {
                     onPlayerStatus?.invoke(

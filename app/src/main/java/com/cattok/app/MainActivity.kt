@@ -3,7 +3,11 @@ package com.cattok.app
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -72,6 +76,7 @@ fun CatTokApp() {
     var currentIndex by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
+    var playerStatus by remember { mutableStateOf("Ожидание загрузки плеера") }
 
     val webView = remember(context) {
         SwipeWebView(context)
@@ -91,11 +96,12 @@ fun CatTokApp() {
             if (newVideos.isNotEmpty()) {
                 videos = newVideos
                 currentIndex = 0
+                playerStatus = "Список видео загружен"
             } else {
                 errorMessage = "Видео пока не найдены. Попробуй ещё раз."
             }
         } catch (e: Exception) {
-            errorMessage = "Не удалось загрузить видео. Проверь интернет."
+            errorMessage = "Ошибка поиска: ${e.message}"
         } finally {
             loading = false
         }
@@ -115,23 +121,42 @@ fun CatTokApp() {
 
             if (currentVideo != null) {
                 AndroidView(
-                    factory = { webView },
+                    factory = {
+                        webView.apply {
+                            onSwipe = { direction ->
+                                if (direction > 0 && currentIndex < videos.lastIndex) {
+                                    currentIndex++
+                                    playerStatus = "Переключаем видео..."
+                                } else if (direction < 0 && currentIndex > 0) {
+                                    currentIndex--
+                                    playerStatus = "Переключаем видео..."
+                                }
+                            }
+
+                            onPlayerStatus = { message ->
+                                playerStatus = message
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                     update = { view ->
                         view.onSwipe = { direction ->
-                            if (direction > 0) {
-                                if (currentIndex < videos.lastIndex) {
-                                    currentIndex++
-                                }
-                            } else {
-                                if (currentIndex > 0) {
-                                    currentIndex--
-                                }
+                            if (direction > 0 && currentIndex < videos.lastIndex) {
+                                currentIndex++
+                                playerStatus = "Переключаем видео..."
+                            } else if (direction < 0 && currentIndex > 0) {
+                                currentIndex--
+                                playerStatus = "Переключаем видео..."
                             }
+                        }
+
+                        view.onPlayerStatus = { message ->
+                            playerStatus = message
                         }
 
                         if (view.tag != currentVideo.embedUrl) {
                             view.tag = currentVideo.embedUrl
+                            playerStatus = "Открываем страницу PeerTube..."
                             view.loadUrl(currentVideo.embedUrl)
                         }
                     }
@@ -142,7 +167,7 @@ fun CatTokApp() {
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .background(Color(0xDD000000))
-                        .padding(16.dp)
+                        .padding(14.dp)
                 ) {
                     Text(
                         text = currentVideo.name,
@@ -150,7 +175,7 @@ fun CatTokApp() {
                         fontSize = 18.sp
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
                         text = currentVideo.channel,
@@ -161,9 +186,17 @@ fun CatTokApp() {
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "${currentIndex + 1} / ${videos.size}",
-                        color = Color.White,
+                        text = "Диагностика: $playerStatus",
+                        color = Color.Yellow,
                         fontSize = 12.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = "${currentIndex + 1} / ${videos.size}",
+                        color = Color.LightGray,
+                        fontSize = 11.sp
                     )
                 }
 
@@ -287,10 +320,8 @@ private fun searchCatVideos(): List<CatVideo> {
                 "Видео с котиком"
             )
 
-            // Сначала используем готовый embedUrl от SepiaSearch.
             var embedUrl = item.optString("embedUrl", "")
 
-            // Если embedUrl отсутствует, используем embedPath.
             if (embedUrl.isBlank()) {
                 val embedPath = item.optString("embedPath", "")
                 var host = item.optString("host", "")
@@ -302,6 +333,7 @@ private fun searchCatVideos(): List<CatVideo> {
 
                 if (host.isBlank()) {
                     val videoUrl = item.optString("url", "")
+
                     if (videoUrl.isNotBlank()) {
                         try {
                             host = URL(videoUrl).host
@@ -321,16 +353,13 @@ private fun searchCatVideos(): List<CatVideo> {
                         "https://$host$embedPath"
                     }
                 } else {
-                    // Для запасного варианта нужен именно shortUUID,
-                    // а не полный UUID.
                     val shortUUID = item.optString("shortUUID", "")
 
                     if (host.isBlank() || shortUUID.isBlank()) {
                         continue
                     }
 
-                    embedUrl =
-                        "https://$host/videos/embed/$shortUUID"
+                    embedUrl = "https://$host/videos/embed/$shortUUID"
                 }
             }
 
@@ -370,67 +399,81 @@ class SwipeWebView(
 ) : WebView(context) {
 
     var onSwipe: ((Int) -> Unit)? = null
+    var onPlayerStatus: ((String) -> Unit)? = null
 
     private var startY = 0f
 
     init {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-
-        // Разрешаем автоматическое воспроизведение.
         settings.mediaPlaybackRequiresUserGesture = false
-
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
 
-        webChromeClient = WebChromeClient()
+        webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(
+                consoleMessage: ConsoleMessage
+            ): Boolean {
+                if (
+                    consoleMessage.messageLevel() ==
+                    ConsoleMessage.MessageLevel.ERROR
+                ) {
+                    post {
+                        onPlayerStatus?.invoke(
+                            "Ошибка плеера: ${consoleMessage.message().take(130)}"
+                        )
+                    }
+                }
+
+                return true
+            }
+        }
 
         webViewClient = object : WebViewClient() {
+
+            override fun onPageStarted(
+                view: WebView,
+                url: String,
+                favicon: android.graphics.Bitmap?
+            ) {
+                super.onPageStarted(view, url, favicon)
+                onPlayerStatus?.invoke("Страница загружается...")
+            }
+
             override fun onPageFinished(
                 view: WebView,
                 url: String
             ) {
                 super.onPageFinished(view, url)
+                onPlayerStatus?.invoke("Страница загружена: ${URL(url).host}")
+            }
 
-                // Пытаемся запустить видео автоматически.
-                // Если запуск со звуком запрещён, пробуем без звука.
-                view.evaluateJavascript(
-                    """
-                    (function() {
-                        var attempts = 0;
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                super.onReceivedError(view, request, error)
 
-                        var timer = setInterval(function() {
-                            attempts++;
+                if (request.isForMainFrame) {
+                    onPlayerStatus?.invoke(
+                        "Ошибка загрузки: ${error.description}"
+                    )
+                }
+            }
 
-                            var video = document.querySelector('video');
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
 
-                            if (video) {
-                                video.setAttribute('playsinline', '');
-                                video.setAttribute('autoplay', '');
-                                video.autoplay = true;
-
-                                var result = video.play();
-
-                                if (result && result.catch) {
-                                    result.catch(function() {
-                                        video.muted = true;
-                                        video.play().catch(function() {});
-                                    });
-                                }
-
-                                if (!video.paused) {
-                                    clearInterval(timer);
-                                }
-                            }
-
-                            if (attempts >= 40) {
-                                clearInterval(timer);
-                            }
-                        }, 500);
-                    })();
-                    """.trimIndent(),
-                    null
-                )
+                if (request.isForMainFrame) {
+                    onPlayerStatus?.invoke(
+                        "HTTP ошибка: ${errorResponse.statusCode}"
+                    )
+                }
             }
         }
 

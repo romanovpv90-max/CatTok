@@ -5,8 +5,7 @@
     <application
         android:allowBackup="true"
         android:label="CatTok"
-        android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:supportsRtl="true">
 
         <activity
             android:name=".MainActivity"

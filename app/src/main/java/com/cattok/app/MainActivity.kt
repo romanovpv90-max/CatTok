@@ -3,11 +3,14 @@ package com.cattok.app
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.View
+import android.webkit.CookieManager
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -52,6 +55,11 @@ import java.net.URLEncoder
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        window.setFlags(
+            android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        )
 
         setContent {
             MaterialTheme {
@@ -98,7 +106,7 @@ fun CatTokApp() {
                 currentIndex = 0
                 playerStatus = "Список видео загружен"
             } else {
-                errorMessage = "Видео пока не найдены. Попробуй ещё раз."
+                errorMessage = "Видео пока не найдены."
             }
         } catch (e: Exception) {
             errorMessage = "Ошибка поиска: ${e.message}"
@@ -156,7 +164,7 @@ fun CatTokApp() {
 
                         if (view.tag != currentVideo.embedUrl) {
                             view.tag = currentVideo.embedUrl
-                            playerStatus = "Открываем страницу PeerTube..."
+                            playerStatus = "Открываем PeerTube..."
                             view.loadUrl(currentVideo.embedUrl)
                         }
                     }
@@ -228,9 +236,7 @@ fun CatTokApp() {
 
                     if (loading) {
                         CircularProgressIndicator(color = Color.White)
-
                         Spacer(modifier = Modifier.height(12.dp))
-
                         Text(
                             text = "Ищем видео с котиками...",
                             color = Color.White
@@ -290,7 +296,6 @@ private fun searchCatVideos(): List<CatVideo> {
             "User-Agent",
             "CatTok Android App"
         )
-
         connection.setRequestProperty(
             "Accept",
             "application/json"
@@ -315,11 +320,7 @@ private fun searchCatVideos(): List<CatVideo> {
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
 
-            val name = item.optString(
-                "name",
-                "Видео с котиком"
-            )
-
+            val name = item.optString("name", "Видео с котиком")
             var embedUrl = item.optString("embedUrl", "")
 
             if (embedUrl.isBlank()) {
@@ -333,7 +334,6 @@ private fun searchCatVideos(): List<CatVideo> {
 
                 if (host.isBlank()) {
                     val videoUrl = item.optString("url", "")
-
                     if (videoUrl.isNotBlank()) {
                         try {
                             host = URL(videoUrl).host
@@ -354,10 +354,7 @@ private fun searchCatVideos(): List<CatVideo> {
                     }
                 } else {
                     val shortUUID = item.optString("shortUUID", "")
-
-                    if (host.isBlank() || shortUUID.isBlank()) {
-                        continue
-                    }
+                    if (host.isBlank() || shortUUID.isBlank()) continue
 
                     embedUrl = "https://$host/videos/embed/$shortUUID"
                 }
@@ -404,11 +401,22 @@ class SwipeWebView(
     private var startY = 0f
 
     init {
+        // Аппаратное ускорение для видеослоя.
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
+        // Разрешаем cookies, включая сторонние.
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance()
+            .setAcceptThirdPartyCookies(this, true)
+
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.databaseEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
+        settings.allowContentAccess = true
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
 
         webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(
@@ -424,7 +432,6 @@ class SwipeWebView(
                         )
                     }
                 }
-
                 return true
             }
         }
@@ -445,7 +452,14 @@ class SwipeWebView(
                 url: String
             ) {
                 super.onPageFinished(view, url)
-                onPlayerStatus?.invoke("Страница загружена: ${URL(url).host}")
+
+                val host = try {
+                    URL(url).host
+                } catch (_: Exception) {
+                    url
+                }
+
+                onPlayerStatus?.invoke("Страница загружена: $host")
             }
 
             override fun onReceivedError(

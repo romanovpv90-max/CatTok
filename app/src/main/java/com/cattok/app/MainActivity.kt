@@ -16,6 +16,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,9 @@ import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +97,21 @@ fun CatTokApp() {
     var errorMessage by remember { mutableStateOf("") }
     var playerStatus by remember { mutableStateOf("Ожидание") }
     var diagnostics by remember { mutableStateOf("Диагностика ещё не запущена") }
+    var diagnosticLog by remember { mutableStateOf("") }
+
+    val createLogFile = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                    writer.write(diagnosticLog.ifBlank { diagnostics })
+                }
+            } catch (e: Exception) {
+                diagnostics = "Не удалось сохранить лог: ${e.message}"
+            }
+        }
+    }
 
     val webView = remember(context) {
         SwipeWebView(context).apply {
@@ -109,6 +129,8 @@ fun CatTokApp() {
 
             onDiagnostics = { message ->
                 diagnostics = message
+                val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+                diagnosticLog += "\n\n========== $timestamp | Видео ${currentIndex + 1} ==========\n$message"
             }
         }
     }
@@ -219,6 +241,17 @@ fun CatTokApp() {
                     )
 
                     Spacer(modifier = Modifier.height(4.dp))
+
+                    Button(
+                        onClick = {
+                            val fileName = "CatTok-diagnostics-" +
+                                SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date()) + ".txt"
+                            createLogFile.launch(fileName)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Сохранить лог")
+                    }
 
                     Text(
                         text = "Видео ${currentIndex + 1} из ${videos.size}",

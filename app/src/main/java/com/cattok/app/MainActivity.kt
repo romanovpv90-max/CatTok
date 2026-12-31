@@ -211,8 +211,7 @@ fun CatTokApp() {
                         text = diagnostics,
                         color = Color(0xFFB8E6FF),
                         fontSize = 10.sp,
-                        maxLines = 12,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Clip,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(125.dp)

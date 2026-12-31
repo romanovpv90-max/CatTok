@@ -611,10 +611,18 @@ class SwipeWebView(
                                 ", message=" + (v.error.message || "нет текста");
                         }
 
+                        const style = getComputedStyle(v);
+                        const rect = v.getBoundingClientRect();
+                        const parent = v.parentElement;
+                        const parentStyle = parent ? getComputedStyle(parent) : null;
+                        const parentRect = parent ? parent.getBoundingClientRect() : null;
+
                         return {
                             index: i,
                             src: v.getAttribute('src') || "нет",
                             currentSrc: v.currentSrc || "нет",
+                            poster: v.getAttribute('poster') || "нет",
+                            controls: v.controls,
                             readyState: v.readyState,
                             networkState: v.networkState,
                             paused: v.paused,
@@ -623,7 +631,30 @@ class SwipeWebView(
                             videoHeight: v.videoHeight,
                             error: mediaError,
                             canPlayHls: v.canPlayType('application/vnd.apple.mpegurl'),
-                            canPlayMp4: v.canPlayType('video/mp4')
+                            canPlayMp4: v.canPlayType('video/mp4'),
+                            display: style.display,
+                            visibility: style.visibility,
+                            opacity: style.opacity,
+                            position: style.position,
+                            objectFit: style.objectFit,
+                            rect: {
+                                x: Math.round(rect.x),
+                                y: Math.round(rect.y),
+                                width: Math.round(rect.width),
+                                height: Math.round(rect.height)
+                            },
+                            parent: parent ? {
+                                tag: parent.tagName,
+                                display: parentStyle.display,
+                                visibility: parentStyle.visibility,
+                                opacity: parentStyle.opacity,
+                                rect: {
+                                    x: Math.round(parentRect.x),
+                                    y: Math.round(parentRect.y),
+                                    width: Math.round(parentRect.width),
+                                    height: Math.round(parentRect.height)
+                                }
+                            } : null
                         };
                     });
 
@@ -644,6 +675,13 @@ class SwipeWebView(
                         url: location.href,
                         videoCount: videos.length,
                         iframeCount: frames.length,
+                        viewport: {
+                            width: window.innerWidth,
+                            height: window.innerHeight,
+                            documentWidth: document.documentElement.scrollWidth,
+                            documentHeight: document.documentElement.scrollHeight
+                        },
+                        pageBackground: getComputedStyle(document.body).backgroundColor,
                         hlsLibrary: typeof Hls,
                         videos: videoInfo,
                         iframes: frameInfo,
